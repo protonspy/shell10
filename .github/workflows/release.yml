@@ -1,0 +1,137 @@
+name: release
+
+# Every merge (push) to main publishes a release with Windows and Linux builds.
+# Version: the latest vX.Y.Z tag with the patch bumped. Put #minor or #major
+# in the merge/squash commit message (e.g. the PR title) for a bigger bump.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - ".gitignore"
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version part to bump
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+
+permissions:
+  contents: read
+
+# One release at a time, so two quick merges never compute the same tag.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./...
+
+  version:
+    needs: test
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.next.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # tags and the commit message
+      - id: next
+        env:
+          BUMP_INPUT: ${{ inputs.bump }}
+        run: |
+          latest=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
+          bump="${BUMP_INPUT:-}"
+          if [ -z "$bump" ]; then
+            msg=$(git log -1 --format=%B)
+            case "$msg" in
+              *'#major'*) bump=major ;;
+              *'#minor'*) bump=minor ;;
+              *) bump=patch ;;
+            esac
+          fi
+          if [ -z "$latest" ]; then
+            tag=v0.1.0
+          else
+            IFS=. read -r major minor patch <<< "${latest#v}"
+            case "$bump" in
+              major) major=$((major + 1)); minor=0; patch=0 ;;
+              minor) minor=$((minor + 1)); patch=0 ;;
+              *) patch=$((patch + 1)) ;;
+            esac
+            tag="v$major.$minor.$patch"
+          fi
+          echo "latest=${latest:-none} bump=$bump next=$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        goos: [linux, windows]
+        goarch: [amd64, arm64]
+    env:
+      GOOS: ${{ matrix.goos }}
+      GOARCH: ${{ matrix.goarch }}
+      CGO_ENABLED: "0"
+      TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Build
+        run: |
+          ext=""
+          [ "$GOOS" = windows ] && ext=".exe"
+          name="shell10_${TAG#v}_${GOOS}_${GOARCH}"
+          mkdir -p "build/$name" dist
+          go build -trimpath -ldflags "-s -w -X main.version=$TAG" -o "build/$name/shell10$ext" .
+          cp README.md "build/$name/"
+          cd build
+          if [ "$GOOS" = windows ]; then
+            zip -qr "../dist/$name.zip" "$name"
+          else
+            tar -czf "../dist/$name.tar.gz" "$name"
+          fi
+          ls -l ../dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum * > checksums.txt && cat checksums.txt
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          gh release create "$TAG" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "shell10 $TAG" \
+            --generate-notes
