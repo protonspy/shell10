@@ -45,8 +45,8 @@ Providers:  nanogpt (nano, nano-gpt) | openrouter (or)
 Default models (both providers): DeepSeek
   pro    deepseek/deepseek-v4-pro-0813      Opus/Sonnet/subagents, OpenCode main
   flash  deepseek/deepseek-v4.1-flash-1017  Haiku/Fable, OpenCode small
-On launch the provider's DeepSeek models are loaded into the agent's model
-picker (cached for 24h; refreshed by login and by models --refresh).
+On launch every model in the provider's catalogue is loaded into the agent's
+model picker (cached for 24h; refreshed by login and by models --refresh).
 
 Login opens the provider's OAuth consent page and saves the API key it
 issues in the OS secret store (Windows Credential Manager, macOS Keychain,
@@ -185,8 +185,13 @@ func realMain(args []string) (int, error) {
 			p.OpenCodeProviderID, main, p.OpenCodeProviderID, small))
 		chosen = []string{main, small}
 	}
-	if n := countFamily(available); n > 0 {
-		details = append(details, fmt.Sprintf("%d DeepSeek models available on %s", n, p.Name))
+	if len(available) > 0 {
+		details = append(details, fmt.Sprintf("%d models loaded from %s (%d DeepSeek)", len(available), p.Name, countFamily(available)))
+	}
+	// Warn when this hides the user's own OPENCODE_CONFIG (not one of ours,
+	// as when shell10 is started from inside a shell10-launched OpenCode).
+	if user, ours := os.Getenv("OPENCODE_CONFIG"), env["OPENCODE_CONFIG"]; user != "" && ours != "" && filepath.Dir(user) != filepath.Dir(ours) {
+		fmt.Fprintf(os.Stderr, "\033[33mwarning: your OPENCODE_CONFIG (%s) is replaced by the model catalogue for this run\033[0m\n", user)
 	}
 	for _, m := range missingModels(available, chosen...) {
 		fmt.Fprintf(os.Stderr, "\033[33mwarning: %s is not in %s's model list (see `shell10 %s models`)\033[0m\n", m, p.Name, p.ID)
