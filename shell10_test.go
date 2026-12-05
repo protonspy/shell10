@@ -258,6 +258,8 @@ func TestClaudeEnvOpenRouter(t *testing.T) {
 }
 
 func TestOpenCodeEnv(t *testing.T) {
+	catalogPath := filepath.Join(t.TempDir(), "opencode.json")
+	openCodeCatalogPath = func(*provider) string { return catalogPath }
 	env, err := openCodeEnv(providers["nanogpt"], "k", options{Main: "z-ai/glm-5.3"}, testCatalogue)
 	if err != nil {
 		t.Fatal(err)
@@ -292,20 +294,45 @@ func TestOpenCodeEnv(t *testing.T) {
 	if lim, _ := small["limit"].(map[string]any); lim["context"] != float64(1048576) {
 		t.Errorf("known model limit missing: %+v", ng.Models)
 	}
-	// DeepSeek models from the catalogue are loaded into the picker; others are not.
-	extra, ok := ng.Models["deepseek/deepseek-v3.2"].(map[string]any)
-	if !ok {
-		t.Errorf("catalogue DeepSeek model not loaded: %+v", ng.Models)
-	} else if lim, _ := extra["limit"].(map[string]any); lim["context"] != float64(163840) || lim["output"] != float64(32000) {
-		t.Errorf("catalogue limit not used: %+v", extra)
-	}
-	if _, ok := ng.Models["openai/gpt-6.1-sol"]; ok {
-		t.Error("non-DeepSeek catalogue model loaded")
+	// Only the chosen models go inline; the catalogue goes in a file.
+	if len(ng.Models) != 2 {
+		t.Errorf("inline models: %+v", ng.Models)
 	}
 
+	// Every catalogue model is in the OPENCODE_CONFIG file.
+	if env["OPENCODE_CONFIG"] != catalogPath {
+		t.Fatalf("OPENCODE_CONFIG = %q, want %q", env["OPENCODE_CONFIG"], catalogPath)
+	}
+	b, err := os.ReadFile(catalogPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var catalog struct {
+		Provider map[string]struct {
+			Models map[string]map[string]any `json:"models"`
+		} `json:"provider"`
+	}
+	if err := json.Unmarshal(b, &catalog); err != nil {
+		t.Fatal(err)
+	}
+	all := catalog.Provider["nano-gpt"].Models
+	if len(all) != len(testCatalogue) {
+		t.Errorf("catalogue file has %d models, want %d", len(all), len(testCatalogue))
+	}
+	if lim, _ := all["deepseek/deepseek-v3.2"]["limit"].(map[string]any); lim["context"] != float64(163840) || lim["output"] != float64(32000) {
+		t.Errorf("catalogue limit not used: %+v", all["deepseek/deepseek-v3.2"])
+	}
+	if lim, _ := all["openai/gpt-6.1-sol"]["limit"].(map[string]any); lim["context"] != float64(400000) {
+		t.Errorf("non-DeepSeek model missing: %+v", all["openai/gpt-6.1-sol"])
+	}
+
+	// No catalogue: no file, inline config only.
 	env, _ = openCodeEnv(providers["openrouter"], "k", options{}, nil)
 	if env["OPENROUTER_API_KEY"] != "k" {
 		t.Error("OPENROUTER_API_KEY not set")
+	}
+	if _, ok := env["OPENCODE_CONFIG"]; ok {
+		t.Error("OPENCODE_CONFIG set without a catalogue")
 	}
 }
 

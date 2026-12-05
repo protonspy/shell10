@@ -329,41 +329,54 @@ func claudeEnv(p *provider, key string, o options) map[string]string {
 	return env
 }
 
-// openCodeEnv returns the variables OpenCode needs to use p. The provider and
-// default models go in OPENCODE_CONFIG_CONTENT, which OpenCode merges on top of
-// the global and project configs, so nothing on disk is changed. available is
-// the provider's catalogue (may be nil): its DeepSeek models are loaded into
-// OpenCode's model picker.
+// openCodeCatalogPath is where the generated model catalogue for OpenCode is
+// written (a variable so tests can redirect it).
+var openCodeCatalogPath = func(p *provider) string {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "shell10", "opencode-"+p.ID+".json")
+}
+
+// openCodeModelEntry is a provider.<id>.models entry: name and limits when
+// known, so OpenCode can use models missing from its built-in catalogue.
+func openCodeModelEntry(id string, available []remoteModel) map[string]any {
+	entry := map[string]any{}
+	info, ok := knownModels[id]
+	if rm, found := findModel(available, id); found && rm.Context > 0 {
+		info, ok = modelInfo{firstNonEmpty(rm.Name, info.Name), rm.Context, max(rm.Output, info.Output)}, true
+	} else if found && rm.Name != "" {
+		entry["name"] = rm.Name
+	}
+	if ok {
+		entry["name"] = info.Name
+		// OpenCode requires both fields; 32k when the provider omits it.
+		entry["limit"] = map[string]int{"context": info.Context, "output": cmp.Or(info.Output, 32000)}
+	}
+	return entry
+}
+
+// openCodeEnv returns the variables OpenCode needs to use p. Nothing the user
+// owns on disk is changed:
+//
+//   - OPENCODE_CONFIG_CONTENT (merged over the global and project configs):
+//     the provider, its key reference and the default models.
+//   - OPENCODE_CONFIG: a generated file with every model in the provider's
+//     catalogue (available, may be nil), so they all show in /models. It is a
+//     file because the full list is far over Windows' 32 KiB variable limit.
 func openCodeEnv(p *provider, key string, o options, available []remoteModel) (map[string]string, error) {
 	main := firstNonEmpty(o.Main, p.OpenCodeMain)
 	small := firstNonEmpty(o.Small, p.OpenCodeSmall)
 	pid := p.OpenCodeProviderID
 
 	prov := p.OpenCodeProvider(p, o.IPv6)
-	// Declare the chosen models so they resolve even when they are missing
-	// from OpenCode's built-in catalogue. Catalogue metadata is kept on merge.
-	ids := []string{main, small}
-	for _, m := range available {
-		if isMainFamily(m.ID) {
-			ids = append(ids, m.ID)
-		}
+	// The chosen models are always declared inline, so they resolve even
+	// without a catalogue. OpenCode deep-merges both sources.
+	prov["models"] = map[string]any{
+		main:  openCodeModelEntry(main, available),
+		small: openCodeModelEntry(small, available),
 	}
-	models := map[string]any{}
-	for _, id := range ids {
-		entry := map[string]any{}
-		info, ok := knownModels[id]
-		if rm, found := findModel(available, id); found && rm.Context > 0 {
-			info, ok = modelInfo{firstNonEmpty(rm.Name, info.Name), rm.Context, max(rm.Output, info.Output)}, true
-		}
-		if ok {
-			entry["name"] = info.Name
-			// OpenCode requires both fields; 32k when the provider omits it.
-			entry["limit"] = map[string]int{"context": info.Context, "output": cmp.Or(info.Output, 32000)}
-		}
-		models[id] = entry
-	}
-	prov["models"] = models
-
 	cfg := map[string]any{
 		"$schema":     "https://opencode.ai/config.json",
 		"model":       pid + "/" + main,
@@ -374,10 +387,30 @@ func openCodeEnv(p *provider, key string, o options, available []remoteModel) (m
 	if err != nil {
 		return nil, err
 	}
-
 	env := map[string]string{"OPENCODE_CONFIG_CONTENT": string(content)}
 	for _, name := range p.KeyVars {
 		env[name] = key
+	}
+
+	if path := openCodeCatalogPath(p); len(available) > 0 && path != "" {
+		models := make(map[string]any, len(available))
+		for _, m := range available {
+			models[m.ID] = openCodeModelEntry(m.ID, available)
+		}
+		catalog, err := json.Marshal(map[string]any{
+			"$schema":  "https://opencode.ai/config.json",
+			"provider": map[string]any{pid: map[string]any{"models": models}},
+		})
+		if err != nil {
+			return nil, err
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(path, catalog, 0o600); err != nil {
+			return nil, fmt.Errorf("writing the OpenCode model catalogue: %w", err)
+		}
+		env["OPENCODE_CONFIG"] = path
 	}
 	return env, nil
 }

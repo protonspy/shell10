@@ -57,7 +57,7 @@ shell10 nanogpt models --all --refresh
 O catálogo público do provider é baixado no `login` e fica em cache por 24h. A cada lançamento:
 
 - **Claude Code**: `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1` carrega os modelos do gateway no `/model`. Desligue com `--no-discovery`.
-- **OpenCode**: os modelos DeepSeek do catálogo, com contexto e saída, entram no `OPENCODE_CONFIG_CONTENT` e aparecem no `/models`.
+- **OpenCode**: **todos** os modelos do catálogo (cerca de 600 na NanoGPT e 450 na OpenRouter), com contexto e saída, aparecem no `/models`. A lista vai num arquivo gerado (`<cache>/shell10/opencode-<provider>.json`) apontado por `OPENCODE_CONFIG`, porque passa do limite de 32 KB de uma variável de ambiente no Windows. O provider, a chave e os modelos padrão continuam em `OPENCODE_CONFIG_CONTENT`. Se você usa um `OPENCODE_CONFIG` próprio, ele fica substituído nessa execução, e o shell10 avisa.
 - Se um modelo escolhido não existir no catálogo, o shell10 mostra um aviso.
 
 ## Flags
