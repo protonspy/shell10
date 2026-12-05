@@ -1,0 +1,99 @@
+# shell10
+
+Lança um coding assistant (**Claude Code** ou **OpenCode**) já configurado para um provider de modelos (**NanoGPT** ou **OpenRouter**), com **DeepSeek** como modelo padrão.
+
+```sh
+shell10 nanogpt login          # OAuth no navegador; a chave vai para o secret manager do SO
+shell10 claude nanogpt         # Claude Code -> NanoGPT
+shell10 opencode openrouter    # OpenCode   -> OpenRouter
+```
+
+As variáveis são definidas só para o processo do agente. O shell10 não altera o ambiente do usuário, nem `~/.claude/settings.json`, nem `opencode.json`.
+
+## Instalação
+
+```sh
+go install github.com/protonspy/shell10@latest
+```
+
+Você precisa ter o agente instalado: `claude` ([instalação](https://claude.ai/install.ps1)) e/ou `opencode` (`npm i -g opencode-ai`).
+
+## Login / logout (OAuth)
+
+```sh
+shell10 nanogpt login                  # abre o navegador (OAuth PKCE, callback em 127.0.0.1)
+shell10 openrouter login
+shell10 nanogpt login --no-browser     # NanoGPT: device code (URL + código, aprova em qualquer navegador)
+shell10 openrouter login --no-browser  # OpenRouter: cola o código exibido na página
+shell10 nanogpt status                 # qual chave seria usada e de onde
+shell10 openrouter logout              # apaga a chave guardada
+```
+
+- O OAuth dos dois providers devolve uma **API key de longa duração**. Não existe refresh token.
+- A chave fica no secret manager do sistema: Windows Credential Manager, macOS Keychain ou Linux Secret Service. Serviço `shell10`, conta `nanogpt` / `openrouter`.
+- O `logout` apaga a chave **localmente**. Nenhum dos dois providers tem endpoint de revogação, então revogue a chave no site: [NanoGPT](https://nano-gpt.com/api) · [OpenRouter](https://openrouter.ai/settings/keys).
+
+### Ordem de busca da chave
+
+1. `--env-file <arquivo>`
+2. variável de ambiente (`NANOGPT_API_KEY` / `NANO_GPT_API_KEY`, `OPENROUTER_API_KEY`)
+3. secret manager (`shell10 <provider> login`)
+4. `./.env`
+5. `.env` global (`shell10 init` cria: `%APPDATA%\shell10\.env`, `~/.config/shell10/.env`)
+
+## Modelos
+
+| papel | modelo (igual nos dois providers) |
+|---|---|
+| pro: Opus / Sonnet / subagents (Claude Code), main (OpenCode) | `deepseek/deepseek-v4-pro-0813` |
+| flash: Haiku / Fable (Claude Code), small (OpenCode) | `deepseek/deepseek-v4.1-flash-1017` |
+
+```sh
+shell10 nanogpt models              # modelos DeepSeek disponíveis
+shell10 openrouter models glm       # filtro livre
+shell10 nanogpt models --all --refresh
+```
+
+O catálogo público do provider é baixado no `login` e fica em cache por 24h. A cada lançamento:
+
+- **Claude Code**: `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1` carrega os modelos do gateway no `/model`. Desligue com `--no-discovery`.
+- **OpenCode**: os modelos DeepSeek do catálogo, com contexto e saída, entram no `OPENCODE_CONFIG_CONTENT` e aparecem no `/models`.
+- Se um modelo escolhido não existir no catálogo, o shell10 mostra um aviso.
+
+## Flags
+
+```
+--env-file <path>   chave a partir deste .env
+--dry-run           mostra env e comando sem lançar (chave mascarada)
+--ipv6              NanoGPT: endpoint nano-gpt.com para hosts só-IPv6
+
+Claude Code:  --opus --sonnet --haiku --fable --subagent <modelo>
+              --1m            acrescenta [1m] aos pins (DeepSeek V4 tem 1M de contexto;
+                              sem isso o Claude Code assume 200k)
+              --no-pins       não define pins
+              --no-discovery  não carrega os modelos do gateway no /model
+OpenCode:     --main --small <modelo>   (IDs sem o prefixo do provider)
+```
+
+Argumentos desconhecidos vão para o agente. Para passar ao agente uma flag que o shell10 consumiria, coloque-a depois de `--`.
+
+```sh
+shell10 claude openrouter --dangerously-skip-permissions
+shell10 claude nanogpt --opus deepseek/deepseek-v4-pro-0813:thinking --1m
+shell10 opencode nanogpt --main deepseek/deepseek-v4-pro-0813:thinking
+```
+
+Aliases: `cc`/`claude-code`, `oc`; `nano`/`nano-gpt`/`ng`, `or`.
+
+## Notas
+
+- **Claude Code**: se você já entrou com uma conta Anthropic, rode `/logout` dentro do Claude Code uma vez e relance. Senão o login antigo tem precedência. Confira com `/status`.
+- **OpenCode + NanoGPT**: uma chave salva via `opencode auth login` tem precedência sobre a do shell10.
+- O OpenCode recebe a config via `OPENCODE_CONFIG_CONTENT`, que tem precedência sobre a config global e a do projeto.
+
+## Desenvolvimento
+
+```sh
+go test ./...
+SHELL10_KEYRING_TEST=1 go test -run Keyring ./...   # usa o secret manager real
+```
