@@ -42,9 +42,9 @@ Usage:
 Agents:     claude (cc, claude-code) | opencode (oc)
 Providers:  nanogpt (nano, nano-gpt) | openrouter (or)
 
-Default models (both providers): DeepSeek
-  pro    deepseek/deepseek-v4-pro-0813      Opus/Sonnet/subagents, OpenCode main
-  flash  deepseek/deepseek-v4.1-flash-1017  Haiku/Fable, OpenCode small
+Default model (every tier: Opus/Sonnet/Haiku/Fable/subagents, OpenCode main/small):
+  nanogpt     deepseek/deepseek-v4.1-flash-1214-abliterated
+  openrouter  deepseek/deepseek-v4.1-flash-1214
 On launch every model in the provider's catalogue is loaded into the agent's
 model picker (cached for 24h; refreshed by login and by models --refresh).
 

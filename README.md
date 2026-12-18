@@ -43,10 +43,14 @@ shell10 openrouter logout              # apaga a chave guardada
 
 ## Modelos
 
-| papel | modelo (igual nos dois providers) |
+Um modelo padrão por provider, usado em todos os papéis (Opus / Sonnet / Haiku / Fable / subagents no Claude Code; main e small no OpenCode):
+
+| provider | modelo padrão |
 |---|---|
-| pro: Opus / Sonnet / subagents (Claude Code), main (OpenCode) | `deepseek/deepseek-v4-pro-0813` |
-| flash: Haiku / Fable (Claude Code), small (OpenCode) | `deepseek/deepseek-v4.1-flash-1017` |
+| NanoGPT | `deepseek/deepseek-v4.1-flash-1214-abliterated` (saída máx. 131k) |
+| OpenRouter | `deepseek/deepseek-v4.1-flash-1214` |
+
+Para usar outro modelo num papel, passe as flags abaixo (ex.: `--opus deepseek/deepseek-v4-pro-0813`).
 
 ```sh
 shell10 nanogpt models              # modelos DeepSeek disponíveis
