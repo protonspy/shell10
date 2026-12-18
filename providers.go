@@ -53,11 +53,12 @@ type claudePins struct {
 	FableFrom, SubagentFrom string
 }
 
-// Default models: DeepSeek on every provider, pro for heavy work and flash
-// for fast/background tasks. Both NanoGPT and OpenRouter serve these IDs.
+// Default models: one DeepSeek V4.1 Flash 1214 per provider, used for every
+// tier (Claude Code's Opus/Sonnet/Haiku/Fable/subagents, OpenCode's main and
+// small). NanoGPT gets the abliterated variant.
 const (
-	modelPro   = "deepseek/deepseek-v4-pro-0813"
-	modelFlash = "deepseek/deepseek-v4.1-flash-1017"
+	modelNanoGPT    = "deepseek/deepseek-v4.1-flash-1214-abliterated"
+	modelOpenRouter = "deepseek/deepseek-v4.1-flash-1214"
 )
 
 // modelInfo is metadata OpenCode needs for models it may not have in its
@@ -69,16 +70,19 @@ type modelInfo struct {
 }
 
 var knownModels = map[string]modelInfo{
-	"deepseek/deepseek-v4-pro-0813":              {"DeepSeek V4 Pro 0813", 1048576, 384000},
-	"deepseek/deepseek-v4-pro-0813:thinking":     {"DeepSeek V4 Pro 0813 Thinking", 1048576, 384000},
-	"deepseek/deepseek-v4.1-flash-1017":          {"DeepSeek V4.1 Flash 1017", 1048576, 384000},
-	"deepseek/deepseek-v4.1-flash-1017:thinking": {"DeepSeek V4.1 Flash 1017 Thinking", 1048576, 384000},
-	"deepseek/deepseek-v4-pro":                   {"DeepSeek V4 Pro", 1048576, 384000},
-	"deepseek/deepseek-v4-flash":                 {"DeepSeek V4 Flash", 1048576, 384000},
-	"deepseek/deepseek-v4.1-flash":               {"DeepSeek V4.1 Flash", 1048576, 384000},
-	"deepseek/deepseek-latest":                   {"DeepSeek Latest", 1048576, 384000},
-	"~deepseek/deepseek-pro-latest":              {"DeepSeek Pro Latest", 1048576, 384000},
-	"~deepseek/deepseek-flash-latest":            {"DeepSeek Flash Latest", 1048576, 384000},
+	"deepseek/deepseek-v4.1-flash-1214-abliterated": {"DeepSeek V4.1 Flash 1214 Abliterated", 1048576, 131072},
+	"deepseek/deepseek-v4.1-flash-1214":             {"DeepSeek V4.1 Flash 1214", 1048576, 393216},
+	"deepseek/deepseek-v4.1-flash-1214:thinking":    {"DeepSeek V4.1 Flash 1214 Thinking", 1048576, 393216},
+	"deepseek/deepseek-v4-pro-0813":                 {"DeepSeek V4 Pro 0813", 1048576, 384000},
+	"deepseek/deepseek-v4-pro-0813:thinking":        {"DeepSeek V4 Pro 0813 Thinking", 1048576, 384000},
+	"deepseek/deepseek-v4.1-flash-1017":             {"DeepSeek V4.1 Flash 1017", 1048576, 384000},
+	"deepseek/deepseek-v4.1-flash-1017:thinking":    {"DeepSeek V4.1 Flash 1017 Thinking", 1048576, 384000},
+	"deepseek/deepseek-v4-pro":                      {"DeepSeek V4 Pro", 1048576, 384000},
+	"deepseek/deepseek-v4-flash":                    {"DeepSeek V4 Flash", 1048576, 384000},
+	"deepseek/deepseek-v4.1-flash":                  {"DeepSeek V4.1 Flash", 1048576, 384000},
+	"deepseek/deepseek-latest":                      {"DeepSeek Latest", 1048576, 384000},
+	"~deepseek/deepseek-pro-latest":                 {"DeepSeek Pro Latest", 1048576, 384000},
+	"~deepseek/deepseek-flash-latest":               {"DeepSeek Flash Latest", 1048576, 384000},
 }
 
 var providers = map[string]*provider{
@@ -92,17 +96,17 @@ var providers = map[string]*provider{
 		ClaudeBaseURLIPv6: "https://nano-gpt.com/api",
 		ClaudeExtraEnv:    map[string]string{"API_TIMEOUT_MS": "600000"},
 		ClaudePins: claudePins{
-			Opus:         modelPro,
-			Sonnet:       modelPro,
-			Haiku:        modelFlash,
+			Opus:         modelNanoGPT,
+			Sonnet:       modelNanoGPT,
+			Haiku:        modelNanoGPT,
 			FableFrom:    "haiku",
 			SubagentFrom: "opus",
 		},
 
 		// https://docs.nano-gpt.com/integrations/opencode
 		OpenCodeProviderID: "nano-gpt",
-		OpenCodeMain:       modelPro,
-		OpenCodeSmall:      modelFlash,
+		OpenCodeMain:       modelNanoGPT,
+		OpenCodeSmall:      modelNanoGPT,
 		OpenCodeProvider: func(p *provider, ipv6 bool) map[string]any {
 			base := "https://api.nano-gpt.com/api/v1"
 			if ipv6 {
@@ -141,17 +145,17 @@ var providers = map[string]*provider{
 		// https://openrouter.ai/docs/cookbook/coding-agents/claude-code-integration
 		ClaudeBaseURL: "https://openrouter.ai/api",
 		ClaudePins: claudePins{
-			Opus:         modelPro,
-			Sonnet:       modelPro,
-			Haiku:        modelFlash,
+			Opus:         modelOpenRouter,
+			Sonnet:       modelOpenRouter,
+			Haiku:        modelOpenRouter,
 			FableFrom:    "haiku",
 			SubagentFrom: "opus",
 		},
 
 		// https://openrouter.ai/docs/cookbook/coding-agents/opencode-integration
 		OpenCodeProviderID: "openrouter",
-		OpenCodeMain:       modelPro,
-		OpenCodeSmall:      modelFlash,
+		OpenCodeMain:       modelOpenRouter,
+		OpenCodeSmall:      modelOpenRouter,
 		OpenCodeProvider: func(p *provider, ipv6 bool) map[string]any {
 			return map[string]any{
 				"options": map[string]any{

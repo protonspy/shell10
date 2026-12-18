@@ -98,7 +98,7 @@ func TestMain(m *testing.M) {
 
 var testCatalogue = []remoteModel{
 	{ID: "deepseek/deepseek-v3.2", Name: "DeepSeek V3.2", Context: 163840},
-	{ID: modelFlash, Name: "DeepSeek V4.1 Flash 1017", Context: 1048576, Output: 393216},
+	{ID: modelNanoGPT, Name: "DeepSeek V4.1 Flash 1214 Abliterated", Context: 1048576, Output: 131072},
 	{ID: "openai/gpt-6.1-sol", Name: "GPT", Context: 400000},
 }
 
@@ -202,7 +202,7 @@ func TestParseModels(t *testing.T) {
 			t.Errorf("parseModels(%s) = %+v, %v", in, ms, err)
 		}
 	}
-	if got := missingModels(testCatalogue, modelFlash+"[1m]", "deepseek/nope"); !reflect.DeepEqual(got, []string{"deepseek/nope"}) {
+	if got := missingModels(testCatalogue, modelNanoGPT+"[1m]", "deepseek/nope"); !reflect.DeepEqual(got, []string{"deepseek/nope"}) {
 		t.Errorf("missingModels: %v", got)
 	}
 	if missingModels(nil, "anything") != nil {
@@ -219,9 +219,9 @@ func TestClaudeEnvNanoGPT(t *testing.T) {
 		"API_TIMEOUT_MS":                             "600000",
 		"CLAUDE_CODE_AUTO_MODE_SERVER":               "0",
 		"ANTHROPIC_DEFAULT_OPUS_MODEL":               "deepseek/deepseek-v4-pro-0813:thinking",
-		"ANTHROPIC_DEFAULT_SONNET_MODEL":             modelPro,
-		"ANTHROPIC_DEFAULT_HAIKU_MODEL":              modelFlash,
-		"ANTHROPIC_DEFAULT_FABLE_MODEL":              modelFlash,                               // follows haiku
+		"ANTHROPIC_DEFAULT_SONNET_MODEL":             modelNanoGPT,
+		"ANTHROPIC_DEFAULT_HAIKU_MODEL":              modelNanoGPT,
+		"ANTHROPIC_DEFAULT_FABLE_MODEL":              modelNanoGPT,                             // follows haiku
 		"CLAUDE_CODE_SUBAGENT_MODEL":                 "deepseek/deepseek-v4-pro-0813:thinking", // follows opus
 		"CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1",
 	}
@@ -246,8 +246,8 @@ func TestClaudeEnvOpenRouter(t *testing.T) {
 	if env["ANTHROPIC_BASE_URL"] != "https://openrouter.ai/api" {
 		t.Errorf("base: %s", env["ANTHROPIC_BASE_URL"])
 	}
-	if env["ANTHROPIC_DEFAULT_OPUS_MODEL"] != modelPro+"[1m]" ||
-		env["CLAUDE_CODE_SUBAGENT_MODEL"] != modelPro+"[1m]" ||
+	if env["ANTHROPIC_DEFAULT_OPUS_MODEL"] != modelOpenRouter+"[1m]" ||
+		env["CLAUDE_CODE_SUBAGENT_MODEL"] != modelOpenRouter+"[1m]" ||
 		env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] != "x[1m]" ||
 		env["ANTHROPIC_DEFAULT_FABLE_MODEL"] != "x[1m]" {
 		t.Errorf("pins: %v", env)
@@ -279,7 +279,7 @@ func TestOpenCodeEnv(t *testing.T) {
 	if err := json.Unmarshal([]byte(env["OPENCODE_CONFIG_CONTENT"]), &cfg); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Model != "nano-gpt/z-ai/glm-5.3" || cfg.SmallModel != "nano-gpt/"+modelFlash {
+	if cfg.Model != "nano-gpt/z-ai/glm-5.3" || cfg.SmallModel != "nano-gpt/"+modelNanoGPT {
 		t.Errorf("models: %+v", cfg)
 	}
 	ng := cfg.Provider["nano-gpt"]
@@ -290,7 +290,7 @@ func TestOpenCodeEnv(t *testing.T) {
 	if _, ok := ng.Models["z-ai/glm-5.3"]; !ok {
 		t.Errorf("chosen model not declared: %+v", ng.Models)
 	}
-	small, _ := ng.Models[modelFlash].(map[string]any)
+	small, _ := ng.Models[modelNanoGPT].(map[string]any)
 	if lim, _ := small["limit"].(map[string]any); lim["context"] != float64(1048576) {
 		t.Errorf("known model limit missing: %+v", ng.Models)
 	}
