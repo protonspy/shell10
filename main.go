@@ -4,6 +4,7 @@
 //	shell10 nanogpt login
 //	shell10 claude nanogpt
 //	shell10 opencode openrouter
+//	shell10                       (relaunch what .shell10.json saved here)
 //
 // It reads the provider's API key (from `login`, kept in the OS secret store,
 // or from the environment / a .env file), sets the environment the agent needs
@@ -27,10 +28,18 @@ import (
 
 var version = "dev" // set with -ldflags "-X main.version=..."
 
+// The launch's outside world, variables so tests can stub them: the
+// provider's model catalogue (network), the agent lookup and the exec.
+var (
+	catalogue = availableModels
+	lookPath  = exec.LookPath
+	runAgent  = run
+)
+
 const usage = `shell10 - launch a coding assistant against a model provider
 
 Usage:
-  shell10 <agent> <provider> [shell10 flags] [agent args...] [-- agent args...]
+  shell10 [agent] [provider] [shell10 flags] [agent args...] [-- agent args...]
   shell10 <provider> login [--no-browser]   sign in (OAuth) and store the key
   shell10 <provider> logout                 delete the stored key
   shell10 <provider> status                 show which key would be used
@@ -41,6 +50,14 @@ Usage:
 
 Agents:     claude (cc, claude-code) | opencode (oc)
 Providers:  nanogpt (nano, nano-gpt) | openrouter (or)
+Agent and provider go in either order: shell10 nanogpt opencode. Either
+may be left out to take it from .shell10.json.
+
+Project config (.shell10.json in the current folder, created when missing):
+every launch reads it and saves the agent, provider and models it used, so
+a bare "shell10" relaunches the same setup. Names on the command line win
+over the file, model flags over its models; its models apply only to the
+agent and provider they were saved for. --dry-run never writes it.
 
 Default model (every tier: Opus/Sonnet/Haiku/Fable/subagents, OpenCode main/small):
   nanogpt     deepseek/deepseek-v4.1-flash-1214-abliterated
@@ -84,6 +101,8 @@ flag shell10 would otherwise take):
 
 Examples:
   shell10 claude nanogpt
+  shell10 nanogpt opencode --main deepseek/deepseek-v4-pro-0813   (saved)
+  shell10                                                         (reuses it)
   shell10 claude openrouter --dangerously-skip-permissions
   shell10 claude nanogpt --opus deepseek/deepseek-v4-pro-0813:thinking
   shell10 opencode nanogpt --main deepseek/deepseek-v4-pro-0813:thinking
@@ -105,48 +124,102 @@ func main() {
 }
 
 func realMain(args []string) (int, error) {
-	if len(args) == 0 {
-		fmt.Fprintf(os.Stderr, usage, userEnvFile())
-		return 2, nil
-	}
-	switch args[0] {
-	case "help", "-h", "--help":
-		fmt.Printf(usage, userEnvFile())
-		return 0, nil
-	case "version", "-v", "--version":
-		fmt.Println("shell10", buildVersion())
-		return 0, nil
-	case "init":
-		return 0, initEnvFile()
+	if len(args) > 0 {
+		switch args[0] {
+		case "help", "-h", "--help":
+			fmt.Printf(usage, userEnvFile())
+			return 0, nil
+		case "version", "-v", "--version":
+			fmt.Println("shell10", buildVersion())
+			return 0, nil
+		case "init":
+			return 0, initEnvFile()
+		}
 	}
 
-	if pid, ok := providerAliases[strings.ToLower(args[0])]; ok {
-		return providerCommand(providers[pid], args[1:])
-	}
-
-	agent, ok := agentAliases[strings.ToLower(args[0])]
-	if !ok {
-		return 2, fmt.Errorf("unknown agent %q (want claude or opencode; see `shell10 help`)", args[0])
-	}
-	if len(args) < 2 || strings.HasPrefix(args[1], "-") {
-		return 2, fmt.Errorf("missing provider: shell10 %s <nanogpt|openrouter>", agent)
-	}
-	pid, ok := providerAliases[strings.ToLower(args[1])]
-	if !ok {
-		return 2, fmt.Errorf("unknown provider %q (want nanogpt or openrouter)", args[1])
-	}
-	p := providers[pid]
-
-	o, err := parseFlags(args[2:])
+	agent, pid, rest, err := splitLaunchArgs(args)
 	if err != nil {
 		return 2, err
 	}
+	// A provider followed by a word is a provider command (login, ...); a
+	// provider alone or followed by flags launches the agent saved here.
+	if agent == "" && pid != "" && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		return providerCommand(providers[pid], rest)
+	}
+	return launch(agent, pid, rest)
+}
+
+// splitLaunchArgs reads the leading agent and provider names, in either
+// order. Either may be missing; launch then takes it from .shell10.json.
+func splitLaunchArgs(args []string) (agent, pid string, rest []string, err error) {
+	rest = args
+	if len(rest) == 0 || strings.HasPrefix(rest[0], "-") {
+		return "", "", rest, nil
+	}
+	w := strings.ToLower(rest[0])
+	if a, ok := agentAliases[w]; ok {
+		agent, rest = a, rest[1:]
+		if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+			p, ok := providerAliases[strings.ToLower(rest[0])]
+			if !ok {
+				return "", "", nil, fmt.Errorf("unknown provider %q (want nanogpt or openrouter)", rest[0])
+			}
+			pid, rest = p, rest[1:]
+		}
+		return agent, pid, rest, nil
+	}
+	if p, ok := providerAliases[w]; ok {
+		pid, rest = p, rest[1:]
+		if len(rest) > 0 {
+			if a, ok := agentAliases[strings.ToLower(rest[0])]; ok {
+				agent, rest = a, rest[1:]
+			}
+		}
+		return agent, pid, rest, nil
+	}
+	return "", "", nil, fmt.Errorf("unknown agent or provider %q (want claude, opencode, nanogpt or openrouter; see `shell10 help`)", args[0])
+}
+
+// launch starts agent on provider pid. Whichever of the two is empty, and
+// the models no flag sets, come from .shell10.json in the current folder;
+// what the launch used is saved back there.
+func launch(agent, pid string, args []string) (int, error) {
+	o, err := parseFlags(args)
+	if err != nil {
+		return 2, err
+	}
+	cfgPath := projectConfigFile
+	cfg, cfgExists, err := loadProjectConfig(cfgPath)
+	if err != nil {
+		return 1, err
+	}
+	agent, pid = firstNonEmpty(agent, cfg.Agent), firstNonEmpty(pid, cfg.Provider)
+	if agent == "" || pid == "" {
+		if !cfgExists && !o.DryRun {
+			if _, err := writeProjectConfig(cfgPath, projectConfig{}); err == nil {
+				fmt.Fprintf(os.Stderr, "created %s\n", cfgPath)
+			}
+		}
+		switch {
+		case agent == "" && pid == "" && len(args) == 0:
+			fmt.Fprintf(os.Stderr, usage, userEnvFile())
+			fmt.Fprintf(os.Stderr, "\nNo agent and provider saved in %s yet: run `shell10 <agent> <provider>` here once.\n", cfgPath)
+			return 2, nil
+		case agent == "":
+			return 2, fmt.Errorf("missing agent: shell10 <claude|opencode> <provider>, or set \"agent\" in %s", cfgPath)
+		default:
+			return 2, fmt.Errorf("missing provider: shell10 %s <nanogpt|openrouter>, or set \"provider\" in %s", agent, cfgPath)
+		}
+	}
+	p := providers[pid]
+
 	if agent == "claude" && len(o.ocOnly) > 0 {
 		return 2, fmt.Errorf("%s only applies to opencode", strings.Join(o.ocOnly, ", "))
 	}
 	if agent == "opencode" && len(o.claudeOnly) > 0 {
 		return 2, fmt.Errorf("%s only applies to claude", strings.Join(o.claudeOnly, ", "))
 	}
+	applyProjectModels(&o, cfg, agent, pid)
 
 	key, keySource, err := resolveKey(p, o.EnvFile)
 	if err != nil {
@@ -155,7 +228,7 @@ func realMain(args []string) (int, error) {
 
 	// The provider's catalogue: checks the chosen models and feeds OpenCode's
 	// picker. Cached for a day; a failed refresh never blocks the launch.
-	available := availableModels(context.Background(), p, 5*time.Second)
+	available := catalogue(context.Background(), p, 5*time.Second)
 
 	var (
 		env     map[string]string
@@ -202,16 +275,27 @@ func realMain(args []string) (int, error) {
 		return 0, nil
 	}
 
-	path, err := exec.LookPath(bin)
+	path, err := lookPath(bin)
 	if err != nil {
 		return 127, fmt.Errorf("%q was not found on PATH. %s", bin, installHint(bin))
+	}
+
+	switch changed, err := writeProjectConfig(cfgPath, projectConfigFor(agent, p, o, cfg)); {
+	case err != nil:
+		fmt.Fprintf(os.Stderr, "\033[33mwarning: could not save %s: %v\033[0m\n", cfgPath, err)
+	case changed && !cfgExists:
+		details = append(details, cfgPath+" created")
+	case changed:
+		details = append(details, cfgPath+" updated")
+	default:
+		details = append(details, cfgPath+" loaded")
 	}
 
 	fmt.Fprintf(os.Stderr, "\033[36mLaunching %s -> %s\033[0m  (key from %s)\n", label, p.Name, keySource)
 	for _, d := range details {
 		fmt.Fprintf(os.Stderr, "\033[90m  %s\033[0m\n", d)
 	}
-	return run(path, o.PassArgs, mergeEnv(os.Environ(), env))
+	return runAgent(path, o.PassArgs, mergeEnv(os.Environ(), env))
 }
 
 func parseFlags(args []string) (options, error) {
