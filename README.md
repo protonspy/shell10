@@ -6,6 +6,7 @@ Lança um coding assistant (**Claude Code** ou **OpenCode**) já configurado par
 shell10 nanogpt login          # OAuth no navegador; a chave vai para o secret manager do SO
 shell10 claude nanogpt         # Claude Code -> NanoGPT
 shell10 opencode openrouter    # OpenCode   -> OpenRouter
+shell10                        # relança o que o .shell10.json desta pasta guardou
 ```
 
 As variáveis são definidas só para o processo do agente. O shell10 não altera o ambiente do usuário, nem `~/.claude/settings.json`, nem `opencode.json`.
@@ -40,6 +41,37 @@ shell10 openrouter logout              # apaga a chave guardada
 3. secret manager (`shell10 <provider> login`)
 4. `./.env`
 5. `.env` global (`shell10 init` cria: `%APPDATA%\shell10\.env`, `~/.config/shell10/.env`)
+
+## Configuração do projeto (`.shell10.json`)
+
+Todo lançamento lê o `.shell10.json` da pasta atual (e cria o arquivo se ele não existir). Depois grava ali o agente, o provider e os modelos usados. Na próxima vez, `shell10` sozinho repete a mesma configuração.
+
+```sh
+shell10 nanogpt opencode --main deepseek/deepseek-v4-pro-0813   # grava
+shell10                                                         # reusa
+shell10 --small deepseek/deepseek-v4-flash                      # troca o small e grava
+shell10 claude                                                  # outro agente, provider do arquivo
+shell10 openrouter                                              # outro provider, agente do arquivo
+```
+
+```json
+{
+  "provider": "nanogpt",
+  "agent": "opencode",
+  "models": {
+    "main": "deepseek/deepseek-v4-pro-0813",
+    "small": "deepseek/deepseek-v4.1-flash-1214-abliterated"
+  }
+}
+```
+
+- Agente e provider podem vir em qualquer ordem (`shell10 nanogpt opencode` = `shell10 opencode nanogpt`).
+- O que vem na linha de comando vence o arquivo; flags de modelo vencem os `models`.
+- As chaves de `models` são os nomes das flags: `opus`, `sonnet`, `haiku`, `fable`, `subagent` (Claude Code) e `main`, `small` (OpenCode). Elas só valem para o agente e o provider com que foram gravadas, porque os IDs mudam de um provider para outro.
+- `fable` e `subagent` só são gravados quando passados, já que por padrão seguem outro papel.
+- `--dry-run` não grava, nem um lançamento que falha antes de iniciar o agente.
+- Um arquivo inválido (JSON quebrado, campo ou valor desconhecido, modelo com espaço ou caractere de controle, mais de 64 KiB, symlink) gera erro e não é sobrescrito.
+- O arquivo não guarda a chave da API.
 
 ## Modelos
 
